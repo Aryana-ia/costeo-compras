@@ -140,3 +140,14 @@ def test_reabrir_costeo_con_gasto_adicional():
         assert (g.gasto_monto, g.gasto_moneda, g.gasto_reparto, g.gasto_concepto) == (500, "bs", "kg", "estiba")
         res2 = calcular(e["parametros"], g, e["lineas"])
         assert res2.lineas[1].costo_pieza == pytest.approx(res.lineas[1].costo_pieza)
+
+
+def test_datos_de_la_gandola():
+    from costeo.exportar import datos_gandola
+    cond = Condiciones(moneda="usd", pago="bcv")
+    res = calcular(P, cond, [Linea("A", 10, 100, 10, 200, 200)])
+    g = datos_gandola(res.lineas[0], cond)
+    assert g["con"] == pytest.approx(1160)                                  # 1.000 + 16 % IVA
+    assert g["real"] == pytest.approx(res.lineas[0].costo_pieza * 10)
+    assert g["dif"] == pytest.approx(g["real"] - 1160)
+    assert datos_gandola(calcular(P, cond, [Linea("B", float("nan"), 100, 10)]).lineas[0], cond) is None

@@ -40,7 +40,7 @@ from costeo.almacen import ARCH_COSTEOS, ARCH_HISTORIAL, ARCH_LISTA, Almacen, Co
 from costeo.calculo import calcular, describir_iva, describir_pago, describir_tasas
 from costeo.catalogo import ejemplo as catalogo_ejemplo
 from costeo.catalogo import leer_lista_precios, resumen
-from costeo.exportar import excel, imagenes, pdf_imprimir, tabla
+from costeo.exportar import datos_gandola, excel, imagenes, pdf_imprimir, tabla
 from costeo.historial import Historial, leer_historial, plantilla_excel
 from costeo.historial import ejemplo as historial_ejemplo
 from costeo.registro import abrir_costeo, filas_costeo, filas_historial, nuevo_id, reemplazar, resumen_costeos
@@ -944,6 +944,15 @@ with tab_costeo:
                 ("P3 FERRE · MCY", f"{fmt.num(ln.p3_ferre, 4)} · {fmt.num(ln.p3_mcy, 4)}"),
                 (f"**Acción: {r.accion}**", "—" if r.accion == "MANTENER" else f"P3 sugerido **{fmt.num(r.p3_sugerido, 4)}**"),
             ]
+            g = datos_gandola(r, cond)
+            if g is not None:
+                pasos += [
+                    (f"**{'La gandola completa' if cond.pago == 'monto_gandola' else 'El producto completo'}"
+                     f" ({fmt.cant(ln.cantidad)} piezas)**", ""),
+                    (f"Factura del proveedor c/IVA ({mon})", fmt.num(g["con"])),
+                    ("Costo real con conversión y gastos ($ interno)", fmt.num(g["real"])),
+                ] + ([("Diferencia (negativa = cuesta menos que la factura)", f"{fmt.num(g['dif'])} ({fmt.pct(g['dif_pct'])})")]
+                     if g["dif"] is not None else [])
             st.markdown(md("| Paso | Valor |\n|---|---:|\n" + "\n".join(f"| {a} | {b} |" for a, b in pasos)))
     with d2.container(border=True):
         st.markdown("**Historial de compra**" + (" · _ejemplo_" if ss.historial_ejemplo else ""))

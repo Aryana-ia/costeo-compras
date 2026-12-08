@@ -195,15 +195,17 @@ def _texto_ajustado(d: ImageDraw.ImageDraw, xy, texto: str, ancho: int, tam: int
 
 # Alturas de las secciones de la tarjeta de producto (px)
 H_TITULO, H_PROV, H_CAJAS, H_TABLA, H_FRANJA, H_HIST = 38, 112, 132, 168, 70, 40
+H_GANDOLA = 128
 
 
-def _alto_producto(r, n_lineas: int, ult) -> int:
+def _alto_producto(r, n_lineas: int, ult, con_gandola: bool = True) -> int:
     if not r.tiene_costo:
         return 30 + n_lineas * H_TITULO + 60
-    return 26 + n_lineas * H_TITULO + 12 + H_PROV + H_CAJAS + H_TABLA + H_FRANJA + (H_HIST if ult else 0) + 14
+    return (26 + n_lineas * H_TITULO + 12 + H_PROV + (H_GANDOLA if con_gandola else 0) + H_CAJAS + H_TABLA
+            + H_FRANJA + (H_HIST if ult else 0) + 14)
 
 
-def _tarjeta_producto(d, x0, y0, ancho, alto, r, nl, ult, p: Parametros, mon: str, F) -> None:
+def _tarjeta_producto(d, x0, y0, ancho, alto, r, nl, ult, p: Parametros, mon: str, F, cond: Condiciones | None = None) -> None:
     """Una tarjeta por producto, en cinco bloques:
     proveedor → nuestro costo / actual FERRE-MCY → sugeridos 17 % y 18 % → recomendación → última compra."""
     d.rounded_rectangle([x0, y0, x0 + ancho, y0 + alto], 14, fill=C["panel"], outline=C["line"], width=2)
@@ -234,6 +236,19 @@ def _tarjeta_producto(d, x0, y0, ancho, alto, r, nl, ult, p: Parametros, mon: st
             ("Pieza s/IVA", fmt.num(r.pieza_sin_iva)), ("Pieza c/IVA", fmt.num(r.pieza_con_iva)),
             ("Total c/IVA", fmt.num(r.total_con_iva))], x, y + 32, w)
     y += H_PROV
+
+    # 1b. Cuánto termina costando la gandola (el producto completo)
+    g = datos_gandola(r, cond) if cond is not None else None
+    if g is not None:
+        d.rounded_rectangle([x, y - 6, x + w, y + H_GANDOLA - 18], 10, fill=C["resalte"])
+        titulo_g = "LA GANDOLA COMPLETA" if cond.pago == "monto_gandola" else "EL PRODUCTO COMPLETO"
+        d.text((x + 18, y + 6), titulo_g, font=F["sec"], fill=C["accent"])
+        items = [(f"Factura c/IVA {mon}", fmt.num(g["con"])), ("Costo real $ interno", fmt.num(g["real"]))]
+        if g["dif"] is not None:
+            color = C["MANTENER"][1] if g["dif"] <= 0 else C["SUBIR"][1]
+            items += [("Diferencia $", fmt.num(g["dif"]), color), ("Diferencia %", fmt.pct(g["dif_pct"]), color)]
+        celdas(items, x + 18, y + 38, w - 36, tam=28)
+        y += H_GANDOLA
 
     # 2. Nuestro costo | Actual FERRE / MCY
     caja_w = (w - 16) / 2
@@ -378,7 +393,7 @@ def imagenes(res: Resultado, p: Parametros, prov: Proveedor, cond: Condiciones, 
     for r in res.lineas:
         nl = _envolver(medidor, r.linea.descripcion or "(sin descripción)", F["prod"], IW - 240)[:2]
         ult = historial.ultima(r.linea.descripcion) if historial is not None else None
-        bloques.append((r, nl, ult, _alto_producto(r, len(nl), ult)))
+        bloques.append((r, nl, ult, _alto_producto(r, len(nl), ult, datos_gandola(r, cond) is not None)))
     por_hoja = max(1, int(por_hoja))
     grupos = [bloques[i:i + por_hoja] for i in range(0, len(bloques), por_hoja)] or [[]]
     cnt = res.conteo()
@@ -415,7 +430,7 @@ def imagenes(res: Resultado, p: Parametros, prov: Proveedor, cond: Condiciones, 
 
         y = head_h + sum_h
         for r, nl, ult, alto in grupo:
-            _tarjeta_producto(d, P, y, IW, alto, r, nl, ult, p, mon, F)
+            _tarjeta_producto(d, P, y, IW, alto, r, nl, ult, p, mon, F, cond)
             y += alto + 20
 
         if autor:
@@ -454,6 +469,7 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
         "tag": _fuente("DejaVuSansCondensed-Bold.ttf", 23),
         "hoja": _fuente("DejaVuSansCondensed-Bold.ttf", 26),
         "cnt": _fuente("DejaVuSansCondensed-Bold.ttf", 26),
+        "sec": _fuente("DejaVuSansCondensed-Bold.ttf", 28),
     }
     medidor = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     lineas_cab = _textos_cabecera(res, p, cond, IW, F, medidor)
@@ -488,24 +504,99 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
         ]
         filas.append((nombre, celdas, r.accion, r.dif_obj))
 
+    # --- Segunda tabla: cuánto termina costando cada gandola (cada producto) -----------------
+    mon = "Bs" if cond.moneda == "bs" else "$"
+    por_gandola = cond.moneda == "usd" and cond.pago == "monto_gandola"
+    cols_g = [
+        ("PRODUCTO", 5.2, "l"), ("GANDOLAS" if por_gandola else "KG TOTAL", 1.2, "r"),
+        (f"LISTA PROVEEDOR S/IVA {mon}", 1.9, "r"), (f"CON DESCUENTO S/IVA {mon}", 1.9, "r"), (f"IVA {mon}", 1.6, "r"),
+        (f"FACTURA PROVEEDOR C/IVA {mon}", 2.0, "r"), ("COSTO REAL $ INTERNO", 2.0, "r"),
+        ("DIFERENCIA $", 1.7, "r"), ("DIF. %", 1.2, "r"),
+    ]
+    tot_g = sum(c[1] for c in cols_g)
+    anchos_g = [IW * c[1] / tot_g for c in cols_g]
+    filas_g, suma = [], {"lista": 0.0, "sin": 0.0, "iva": 0.0, "con": 0.0, "real": 0.0}
+    for r in res.lineas:
+        g = datos_gandola(r, cond)
+        if g is None:
+            continue
+        nombre = _envolver(medidor, r.linea.descripcion or "(sin descripción)", F["prod"], anchos_g[0] - 20)[:2]
+        for k_s in suma:
+            suma[k_s] += g[k_s]
+        filas_g.append((nombre, [
+            fmt.num(r.linea.gandolas) if por_gandola else fmt.num(r.kg_total),
+            fmt.num(g["lista"]), fmt.num(g["sin"]), fmt.num(g["iva"]), fmt.num(g["con"]), fmt.num(g["real"]),
+            fmt.num(g["dif"]) if g["dif"] is not None else "—", fmt.pct(g["dif_pct"]) if g["dif_pct"] is not None else "—",
+        ], None, None))
+    if filas_g:
+        dif_t = suma["real"] - suma["con"] if cond.moneda == "usd" else None
+        filas_g.append((["TOTAL DEL PEDIDO"], [
+            fmt.num(sum(r.linea.gandolas for r in res.lineas if datos_gandola(r, cond))) if por_gandola else fmt.num(res.totales.kg),
+            fmt.num(suma["lista"]), fmt.num(suma["sin"]), fmt.num(suma["iva"]), fmt.num(suma["con"]), fmt.num(suma["real"]),
+            fmt.num(dif_t) if dif_t is not None else "—",
+            fmt.pct(dif_t / suma["con"]) if dif_t is not None and suma["con"] else "—",
+        ], "TOTAL", None))
+
     def alto_fila(f):
         return 24 + 30 * len(f[0])
 
-    # Reparto en hojas
-    hojas_filas, actual = [], []
-    disponible = H - head_h - 24 - res_h - th_h - foot_h
-    for f in filas:
-        if actual and sum(alto_fila(x) for x in actual) + alto_fila(f) > disponible:
-            hojas_filas.append(actual)
-            actual, disponible = [], H - head_h - 24 - th_h - foot_h
-        actual.append(f)
-    hojas_filas.append(actual)
-    n = len(hojas_filas)
+    # --- Reparto en hojas: una secuencia de bloques (título, encabezado de tabla, filas) ------
+    tit_h = 70
+    secciones = [("COSTEO POR PRODUCTO", cols, anchos, filas)]
+    if filas_g:
+        nota = ("Factura del proveedor frente al costo real (conversión de tasas, flete, IGTF y gastos) en $ interno. "
+                "Diferencia negativa = nos cuesta menos que la factura.")
+        secciones.append(("CUÁNTO CUESTA CADA GANDOLA" if por_gandola else "CUÁNTO CUESTA CADA PRODUCTO", cols_g, anchos_g, filas_g, nota))
+    hojas, actual = [], []
+    libre = H - head_h - 24 - res_h - foot_h
+    for n_sec, sec in enumerate(secciones):
+        titulo, c_sec, a_sec, f_sec = sec[0], sec[1], sec[2], sec[3]
+        primera = True
+        alto_sec = tit_h + 32 + th_h + sum(alto_fila(f) for f in f_sec)
+        pagina_llena = H - head_h - 24 - foot_h
+        if n_sec and actual and alto_sec > libre and alto_sec <= pagina_llena:
+            hojas.append(actual)                       # la tabla entra completa en una hoja nueva: no se parte
+            actual, libre = [], pagina_llena
+        for f in f_sec:
+            extra = (tit_h + (32 if len(sec) > 4 else 0) if primera else 0) + th_h
+            necesita = alto_fila(f) + (extra if primera or not actual or actual[-1][0] != titulo else 0)
+            if actual and necesita > libre:
+                hojas.append(actual)
+                actual, libre = [], H - head_h - 24 - foot_h
+            if not actual or actual[-1][0] != titulo:   # encabezado de la tabla al empezar la sección o la hoja
+                encabezado = (tit_h + (32 if len(sec) > 4 else 0) if primera else 0) + th_h
+                actual.append((titulo, "cab", sec, primera))
+                libre -= encabezado
+            actual.append((titulo, "fila", sec, f))
+            libre -= alto_fila(f)
+            primera = False
+        libre -= 30   # separación entre secciones
+    hojas.append(actual)
+    n = len(hojas)
     cnt = res.conteo()
     generado = fmt.ahora().strftime("%d/%m/%Y %H:%M")
 
+    def dibujar_cabecera_tabla(d, y, sec, con_titulo):
+        titulo, c_sec, a_sec = sec[0], sec[1], sec[2]
+        if con_titulo:
+            y += 10
+            d.text((M, y), titulo, font=F["sec"], fill=C["accent"])
+            if len(sec) > 4:
+                d.text((M, y + 38), sec[4], font=F["small"], fill=C["mut"])
+            y += tit_h - 10 + (32 if len(sec) > 4 else 0)
+        d.rectangle([M, y, M + IW, y + th_h], fill=C["head"])
+        x = M
+        for (tit, _, al), w in zip(c_sec, a_sec):
+            lineas_t = _envolver(d, tit, F["th"], w - 16)[:2]
+            for j, lt in enumerate(lineas_t):
+                tw = d.textlength(lt, font=F["th"])
+                tx = x + 10 if al == "l" else (x + w - 10 - tw if al == "r" else x + (w - tw) / 2)
+                d.text((tx, y + (19 if len(lineas_t) == 1 else 6) + j * 26), lt, font=F["th"], fill="#FFFFFF")
+            x += w
+        return y + th_h
+
     paginas = []
-    for k, grupo in enumerate(hojas_filas, start=1):
+    for k, items in enumerate(hojas, start=1):
         img = Image.new("RGB", (W, H), "#FFFFFF")
         d = ImageDraw.Draw(img)
         d.rectangle([0, 0, W, head_h], fill=C["head"])
@@ -533,41 +624,45 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
                     d.text((M + 20, y + 14 + 42 * i), texto, font=fuente, fill=color)
                 y += caja + 20
 
-        # Encabezado de la tabla
-        d.rectangle([M, y, M + IW, y + th_h], fill=C["head"])
-        x = M
-        for (titulo, _, al), w in zip(cols, anchos):
-            lineas_t = _envolver(d, titulo, F["th"], w - 16)[:2]
-            for j, lt in enumerate(lineas_t):
-                tw = d.textlength(lt, font=F["th"])
-                tx = x + 10 if al == "l" else (x + w - 10 - tw if al == "r" else x + (w - tw) / 2)
-                d.text((tx, y + (19 if len(lineas_t) == 1 else 6) + j * 26), lt, font=F["th"], fill="#FFFFFF")
-            x += w
-        y += th_h
-
-        for idx, (nombre, celdas, accion, dif) in enumerate(grupo):
+        idx = 0
+        for item in items:
+            titulo, tipo, sec = item[0], item[1], item[2]
+            c_sec, a_sec = sec[1], sec[2]
+            if tipo == "cab":
+                if idx:          # separación respecto de la tabla anterior en la misma hoja
+                    y += 30
+                y = dibujar_cabecera_tabla(d, y, sec, item[3])
+                idx = 0
+                continue
+            nombre, celdas, accion, dif = item[3]
             h = alto_fila((nombre,))
-            if idx % 2:
+            es_total = accion == "TOTAL"
+            if es_total:
+                d.rectangle([M, y, M + IW, y + h], fill=C["resalte"])
+            elif idx % 2:
                 d.rectangle([M, y, M + IW, y + h], fill=C["caja"])
             d.line([M, y + h, M + IW, y + h], fill=C["line"], width=1)
             for j, lt in enumerate(nombre):
                 d.text((M + 10, y + 11 + j * 30), lt, font=F["prod"], fill=C["ink"])
-            x = M + anchos[0]
+            x = M + a_sec[0]
             ty = y + (h - 28) / 2
-            for c_i, (val, w) in enumerate(zip(celdas, anchos[1:]), start=1):
-                titulo = cols[c_i][0]
-                if titulo == "ACCIÓN":
+            for c_i, (val, w) in enumerate(zip(celdas, a_sec[1:]), start=1):
+                tit = c_sec[c_i][0]
+                if tit == "ACCIÓN":
                     tw = d.textlength(accion, font=F["tag"]) + 24
                     bx = x + (w - tw) / 2
                     d.rounded_rectangle([bx, ty - 4, bx + tw, ty + 32], 6, fill=C[accion][0])
                     d.text((bx + 12, ty), accion, font=F["tag"], fill=C[accion][1])
                 else:
                     color = C["ink"]
-                    if titulo.startswith("VS") and dif is not None:
+                    if tit.startswith("VS") and dif is not None:
                         color = C["SUBIR"][1] if dif < 0 else C["MANTENER"][1]
-                    _texto_ajustado(d, (x + w - 10 - min(d.textlength(val, font=F["td"]), w - 20), ty), val, int(w - 20), 24, color)
+                    nombre_f = "DejaVuSansMono-Bold.ttf" if es_total else "DejaVuSansMono.ttf"
+                    fuente_v = _fuente(nombre_f, 24)
+                    _texto_ajustado(d, (x + w - 10 - min(d.textlength(val, font=fuente_v), w - 20), ty), val, int(w - 20), 24, color, nombre_f)
                 x += w
             y += h
+            idx += 1
 
         d.text((M, H - 50), (f"Elaborado por: {autor} · " if autor else "") + f"Generado {generado}", font=F["small"], fill=C["mut"])
         d.text((W - M - d.textlength(f"Hoja {k} de {n}", font=F["small"]), H - 50), f"Hoja {k} de {n}", font=F["small"], fill=C["mut"])
@@ -576,3 +671,20 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
     out = io.BytesIO()
     paginas[0].save(out, format="PDF", save_all=True, append_images=paginas[1:], resolution=200)
     return out.getvalue()
+
+
+def datos_gandola(r, cond: Condiciones) -> dict | None:
+    """Lo que factura el proveedor por un producto (su gandola) frente a lo que realmente nos cuesta.
+
+    lista: precio de lista sin IVA ni descuentos · sin: con descuentos, sin IVA · iva · con: factura con IVA
+    (todo en la moneda de la cotización) · real: costo total en $ interno (conversión de tasas, IVA si va al
+    costo, flete, IGTF y gasto adicional) · dif: real − factura (solo si cotiza en $).
+    """
+    ln = r.linea
+    if not r.tiene_costo or not fmt.es_numero(ln.cantidad) or ln.cantidad <= 0:
+        return None
+    lista = r.lista_sin_iva * ln.cantidad
+    real = r.costo_pieza * ln.cantidad
+    dif = real - r.total_con_iva if cond.moneda == "usd" else None
+    return {"lista": lista, "sin": r.total_sin_iva, "iva": r.total_iva, "con": r.total_con_iva, "real": real,
+            "dif": dif, "dif_pct": dif / r.total_con_iva if dif is not None and r.total_con_iva else None}
