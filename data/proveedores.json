@@ -69,11 +69,13 @@
       "iva_sin_descuento": true,
       "pago": "divisa",
       "pago_valor": 0.0,
-      "flete": 0.0,
+      "flete": 500.0,
       "flete_moneda": "usd",
       "toneladas": 32.0,
       "flete_carga_real": false,
-      "descuentos": [],
+      "descuentos": [
+        11.0
+      ],
       "tasa_base": "usd",
       "tasa_iva": "usd",
       "gasto_monto": 0.0,
