@@ -194,7 +194,7 @@
       "descuentos": [],
       "tasa_base": "usd",
       "tasa_iva": "usd",
-      "gasto_monto": 0.0,
+      "gasto_monto": 1000.0,
       "gasto_moneda": "usd",
       "gasto_reparto": "valor",
       "gasto_concepto": "",
