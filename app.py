@@ -944,7 +944,7 @@ with tab_costeo:
                 ("P3 FERRE · MCY", f"{fmt.num(ln.p3_ferre, 4)} · {fmt.num(ln.p3_mcy, 4)}"),
                 (f"**Acción: {r.accion}**", "—" if r.accion == "MANTENER" else f"P3 sugerido **{fmt.num(r.p3_sugerido, 4)}**"),
             ]
-            g = datos_gandola(r, cond, p)
+            g = datos_gandola(r, cond, params)
             if g is not None:
                 pasos += [
                     (f"**{'La gandola completa' if cond.pago == 'monto_gandola' else 'El producto completo'}"
