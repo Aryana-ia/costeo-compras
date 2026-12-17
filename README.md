@@ -277,6 +277,22 @@ Supuestos actuales, a confirmar:
 2. **Flete:** por defecto en $ y **sin IVA**. Se cambia por proveedor.
 3. **Flete:** se cobra como tarifa por kilo (flete ÷ 32 t × peso), pese lo que pese el pedido. Si alguna vez se paga la gandola completa aunque el pedido pese menos, se activa *Cobrar la gandola completa aunque el pedido pese menos*.
 
+## Cuánto cuesta cada gandola
+
+En el PDF (hoja "Cuánto cuesta cada gandola"), en la tarjeta de cada producto y en el detalle de la app se ve, por producto:
+
+| Columna | Cómo se calcula |
+|---|---|
+| Lista proveedor s/IVA | precio de lista sin IVA × piezas (antes de descuentos) |
+| Con descuento | total sin IVA después de descuentos |
+| IVA | IVA en la moneda de la cotización |
+| IVA en Bs | `IVA × tasa BCV` ($ o €, según la tasa elegida para el IVA) |
+| IVA $ interno | `IVA en Bs ÷ tasa interna` |
+| Flete $ interno | `flete por kilo × peso de la pieza × piezas` |
+| Factura proveedor c/IVA | lo que factura el proveedor (precio full) |
+| Costo real $ interno | `costo por pieza × piezas` = base convertida + IVA + flete + IGTF + gasto adicional |
+| Diferencia | costo real − factura (negativa = nos cuesta menos que la factura). Solo si cotiza en $ |
+
 ---
 
 Elaborado por Ariana G. Romero Rodríguez · ACEVAL

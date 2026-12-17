@@ -952,6 +952,7 @@ with tab_costeo:
                     (f"Factura del proveedor c/IVA ({mon})", fmt.num(g["con"])),
                     ("IVA en Bs (a tasa BCV)", fmt.num(g["iva_bs"])),
                     ("IVA en $ interno (Bs ÷ tasa interna)", fmt.num(g["iva_int"])),
+                    ("Flete del producto ($ interno)", fmt.num(g["flete"])),
                     ("Costo real con conversión y gastos ($ interno)", fmt.num(g["real"])),
                 ] + ([("Diferencia (negativa = cuesta menos que la factura)", f"{fmt.num(g['dif'])} ({fmt.pct(g['dif_pct'])})")]
                      if g["dif"] is not None else [])
