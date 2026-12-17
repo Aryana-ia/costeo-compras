@@ -238,15 +238,16 @@ def _tarjeta_producto(d, x0, y0, ancho, alto, r, nl, ult, p: Parametros, mon: st
     y += H_PROV
 
     # 1b. Cuánto termina costando la gandola (el producto completo)
-    g = datos_gandola(r, cond) if cond is not None else None
+    g = datos_gandola(r, cond, p) if cond is not None else None
     if g is not None:
         d.rounded_rectangle([x, y - 6, x + w, y + H_GANDOLA - 18], 10, fill=C["resalte"])
         titulo_g = "LA GANDOLA COMPLETA" if cond.pago == "monto_gandola" else "EL PRODUCTO COMPLETO"
         d.text((x + 18, y + 6), titulo_g, font=F["sec"], fill=C["accent"])
-        items = [(f"Factura c/IVA {mon}", fmt.num(g["con"])), ("Costo real $ interno", fmt.num(g["real"]))]
+        items = [(f"Factura c/IVA {mon}", fmt.num(g["con"])), ("IVA $ interno", fmt.num(g["iva_int"])),
+                 ("Costo real $ interno", fmt.num(g["real"]))]
         if g["dif"] is not None:
             color = C["MANTENER"][1] if g["dif"] <= 0 else C["SUBIR"][1]
-            items += [("Diferencia $", fmt.num(g["dif"]), color), ("Diferencia %", fmt.pct(g["dif_pct"]), color)]
+            items += [("Diferencia", f"{fmt.num(g['dif'])} ({fmt.pct(g['dif_pct'])})", color)]
         celdas(items, x + 18, y + 38, w - 36, tam=28)
         y += H_GANDOLA
 
@@ -393,7 +394,7 @@ def imagenes(res: Resultado, p: Parametros, prov: Proveedor, cond: Condiciones, 
     for r in res.lineas:
         nl = _envolver(medidor, r.linea.descripcion or "(sin descripción)", F["prod"], IW - 240)[:2]
         ult = historial.ultima(r.linea.descripcion) if historial is not None else None
-        bloques.append((r, nl, ult, _alto_producto(r, len(nl), ult, datos_gandola(r, cond) is not None)))
+        bloques.append((r, nl, ult, _alto_producto(r, len(nl), ult, datos_gandola(r, cond, p) is not None)))
     por_hoja = max(1, int(por_hoja))
     grupos = [bloques[i:i + por_hoja] for i in range(0, len(bloques), por_hoja)] or [[]]
     cnt = res.conteo()
@@ -508,16 +509,17 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
     mon = "Bs" if cond.moneda == "bs" else "$"
     por_gandola = cond.moneda == "usd" and cond.pago == "monto_gandola"
     cols_g = [
-        ("PRODUCTO", 5.2, "l"), ("GANDOLAS" if por_gandola else "KG TOTAL", 1.2, "r"),
+        ("PRODUCTO", 4.4, "l"), ("GANDOLAS" if por_gandola else "KG TOTAL", 1.2, "r"),
         (f"LISTA PROVEEDOR S/IVA {mon}", 1.9, "r"), (f"CON DESCUENTO S/IVA {mon}", 1.9, "r"), (f"IVA {mon}", 1.6, "r"),
+        ("IVA EN BS (TASA BCV)", 2.3, "r"), ("IVA $ INTERNO", 1.8, "r"),
         (f"FACTURA PROVEEDOR C/IVA {mon}", 2.0, "r"), ("COSTO REAL $ INTERNO", 2.0, "r"),
         ("DIFERENCIA $", 1.7, "r"), ("DIF. %", 1.2, "r"),
     ]
     tot_g = sum(c[1] for c in cols_g)
     anchos_g = [IW * c[1] / tot_g for c in cols_g]
-    filas_g, suma = [], {"lista": 0.0, "sin": 0.0, "iva": 0.0, "con": 0.0, "real": 0.0}
+    filas_g, suma = [], {"lista": 0.0, "sin": 0.0, "iva": 0.0, "iva_bs": 0.0, "iva_int": 0.0, "con": 0.0, "real": 0.0}
     for r in res.lineas:
-        g = datos_gandola(r, cond)
+        g = datos_gandola(r, cond, p)
         if g is None:
             continue
         nombre = _envolver(medidor, r.linea.descripcion or "(sin descripción)", F["prod"], anchos_g[0] - 20)[:2]
@@ -525,14 +527,16 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
             suma[k_s] += g[k_s]
         filas_g.append((nombre, [
             fmt.num(r.linea.gandolas) if por_gandola else fmt.num(r.kg_total),
-            fmt.num(g["lista"]), fmt.num(g["sin"]), fmt.num(g["iva"]), fmt.num(g["con"]), fmt.num(g["real"]),
+            fmt.num(g["lista"]), fmt.num(g["sin"]), fmt.num(g["iva"]), fmt.num(g["iva_bs"]), fmt.num(g["iva_int"]),
+            fmt.num(g["con"]), fmt.num(g["real"]),
             fmt.num(g["dif"]) if g["dif"] is not None else "—", fmt.pct(g["dif_pct"]) if g["dif_pct"] is not None else "—",
         ], None, None))
     if filas_g:
         dif_t = suma["real"] - suma["con"] if cond.moneda == "usd" else None
         filas_g.append((["TOTAL DEL PEDIDO"], [
-            fmt.num(sum(r.linea.gandolas for r in res.lineas if datos_gandola(r, cond))) if por_gandola else fmt.num(res.totales.kg),
-            fmt.num(suma["lista"]), fmt.num(suma["sin"]), fmt.num(suma["iva"]), fmt.num(suma["con"]), fmt.num(suma["real"]),
+            fmt.num(sum(r.linea.gandolas for r in res.lineas if datos_gandola(r, cond, p))) if por_gandola else fmt.num(res.totales.kg),
+            fmt.num(suma["lista"]), fmt.num(suma["sin"]), fmt.num(suma["iva"]), fmt.num(suma["iva_bs"]),
+            fmt.num(suma["iva_int"]), fmt.num(suma["con"]), fmt.num(suma["real"]),
             fmt.num(dif_t) if dif_t is not None else "—",
             fmt.pct(dif_t / suma["con"]) if dif_t is not None and suma["con"] else "—",
         ], "TOTAL", None))
@@ -544,7 +548,7 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
     tit_h = 70
     secciones = [("COSTEO POR PRODUCTO", cols, anchos, filas)]
     if filas_g:
-        nota = ("Factura del proveedor frente al costo real (conversión de tasas, flete, IGTF y gastos) en $ interno. "
+        nota = ("IVA $ interno = IVA × tasa BCV ÷ tasa interna. Costo real = base + IVA + flete + IGTF + gastos, en $ interno. "
                 "Diferencia negativa = nos cuesta menos que la factura.")
         secciones.append(("CUÁNTO CUESTA CADA GANDOLA" if por_gandola else "CUÁNTO CUESTA CADA PRODUCTO", cols_g, anchos_g, filas_g, nota))
     hojas, actual = [], []
@@ -673,7 +677,7 @@ def pdf_imprimir(res: Resultado, p: Parametros, prov: Proveedor, cond: Condicion
     return out.getvalue()
 
 
-def datos_gandola(r, cond: Condiciones) -> dict | None:
+def datos_gandola(r, cond: Condiciones, p: Parametros | None = None) -> dict | None:
     """Lo que factura el proveedor por un producto (su gandola) frente a lo que realmente nos cuesta.
 
     lista: precio de lista sin IVA ni descuentos · sin: con descuentos, sin IVA · iva · con: factura con IVA
@@ -684,7 +688,16 @@ def datos_gandola(r, cond: Condiciones) -> dict | None:
     if not r.tiene_costo or not fmt.es_numero(ln.cantidad) or ln.cantidad <= 0:
         return None
     lista = r.lista_sin_iva * ln.cantidad
+    iva_int = r.iva_int * ln.cantidad                       # IVA pagado en Bs a tasa BCV, llevado a $ interno
+    # Bs del IVA: si cotiza en Bs ya es Bs; si no, $ (o €) × tasa BCV elegida para el IVA
+    if cond.moneda == "bs":
+        iva_bs = r.total_iva
+    elif p is not None:
+        iva_bs = iva_int * p.tasa_interna
+    else:
+        iva_bs = 0.0
     real = r.costo_pieza * ln.cantidad
     dif = real - r.total_con_iva if cond.moneda == "usd" else None
-    return {"lista": lista, "sin": r.total_sin_iva, "iva": r.total_iva, "con": r.total_con_iva, "real": real,
+    return {"lista": lista, "sin": r.total_sin_iva, "iva": r.total_iva, "iva_bs": iva_bs, "iva_int": iva_int,
+            "con": r.total_con_iva, "real": real,
             "dif": dif, "dif_pct": dif / r.total_con_iva if dif is not None and r.total_con_iva else None}

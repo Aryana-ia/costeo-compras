@@ -944,12 +944,14 @@ with tab_costeo:
                 ("P3 FERRE · MCY", f"{fmt.num(ln.p3_ferre, 4)} · {fmt.num(ln.p3_mcy, 4)}"),
                 (f"**Acción: {r.accion}**", "—" if r.accion == "MANTENER" else f"P3 sugerido **{fmt.num(r.p3_sugerido, 4)}**"),
             ]
-            g = datos_gandola(r, cond)
+            g = datos_gandola(r, cond, p)
             if g is not None:
                 pasos += [
                     (f"**{'La gandola completa' if cond.pago == 'monto_gandola' else 'El producto completo'}"
                      f" ({fmt.cant(ln.cantidad)} piezas)**", ""),
                     (f"Factura del proveedor c/IVA ({mon})", fmt.num(g["con"])),
+                    ("IVA en Bs (a tasa BCV)", fmt.num(g["iva_bs"])),
+                    ("IVA en $ interno (Bs ÷ tasa interna)", fmt.num(g["iva_int"])),
                     ("Costo real con conversión y gastos ($ interno)", fmt.num(g["real"])),
                 ] + ([("Diferencia (negativa = cuesta menos que la factura)", f"{fmt.num(g['dif'])} ({fmt.pct(g['dif_pct'])})")]
                      if g["dif"] is not None else [])
