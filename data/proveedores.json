@@ -190,7 +190,7 @@
       "flete": 500.0,
       "flete_moneda": "usd",
       "toneladas": 32.0,
-      "flete_carga_real": false,
+      "flete_carga_real": true,
       "descuentos": [],
       "tasa_base": "usd",
       "tasa_iva": "usd",
